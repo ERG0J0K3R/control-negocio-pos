@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+    <title>Control Negocio · POS Móvil</title>
+    <meta name="description" content="Aplicación móvil instalable para cobrar servicios, vender productos con código QR, agendar citas con adelantos opcionales y pagos mixtos conectados a Google Sheets." />
+    <meta name="theme-color" content="#141518" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Control POS" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./css/styles.css" />
+  </head>
+  <body>
+    <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+    <div class="app-shell">
+      <!-- ==================== LOGIN SCREEN ==================== -->
+      <section class="login-screen" id="loginScreen">
+        <div class="login-brand">
+          <div class="login-logo">
+            <img src="./icons/icon-192.png" alt="Logo Control Negocio" />
+          </div>
+          <div>
+            <h1>Control Negocio</h1>
+            <p id="loginModeSubtitle">Estudio POS · Acceso individual</p>
+          </div>
+        </div>
+
+        <div class="login-card">
+          <div class="label">
+            <span>1. Selecciona tu usuario</span>
+            <span class="badge badge-neutral" id="loginStatusBadge">Demo local</span>
+          </div>
+          <div class="user-grid" id="loginUserGrid"></div>
+
+          <div class="label">
+            <span>2. Ingresa tu PIN</span>
+            <span class="label-hint" id="loginSelectedHint">Elige usuario</span>
+          </div>
+
+          <div class="pin-display" id="pinDots" aria-label="PIN ingresado"></div>
+
+          <div class="keypad" id="loginKeypad">
+            <button type="button" class="key-btn" data-key="1">1</button>
+            <button type="button" class="key-btn" data-key="2">2</button>
+            <button type="button" class="key-btn" data-key="3">3</button>
+            <button type="button" class="key-btn" data-key="4">4</button>
+            <button type="button" class="key-btn" data-key="5">5</button>
+            <button type="button" class="key-btn" data-key="6">6</button>
+            <button type="button" class="key-btn" data-key="7">7</button>
+            <button type="button" class="key-btn" data-key="8">8</button>
+            <button type="button" class="key-btn" data-key="9">9</button>
+            <button type="button" class="key-btn key-muted" data-key="clear">Borrar</button>
+            <button type="button" class="key-btn" data-key="0">0</button>
+            <button type="button" class="key-btn key-muted" data-key="back" aria-label="Retroceder">⌫</button>
+          </div>
+
+          <button type="button" class="btn btn-primary" id="btnLoginSubmit">Entrar</button>
+
+          <div class="login-demo-hint" id="loginDemoHint">
+            <strong>Modo prueba listo.</strong>
+            PINs demo: <code>ADMIN</code> 1234 · <code>BARB1</code> 1111 · <code>BARB2</code> 2222 · <code>TAT1</code> 3333. Al conectar tu hoja cargan tus usuarios reales.
+          </div>
+        </div>
+
+        <div class="login-footer-actions">
+          <button type="button" class="btn-link" id="btnOpenConnectFromLogin">
+            Conectar con Google Sheets (/exec)
+          </button>
+        </div>
+      </section>
+
+      <!-- ==================== MAIN APP ==================== -->
+      <div id="mainApp" class="hidden">
+        <header class="topbar">
+          <div class="topbar-left">
+            <div>
+              <h1 class="topbar-title" id="topbarTitle">Cobrar servicio</h1>
+              <div class="topbar-sub">
+                <span class="status-dot demo" id="connectionDot"></span>
+                <span id="connectionText">Modo demo local</span>
+              </div>
+            </div>
+          </div>
+          <div class="topbar-right">
+            <span class="user-badge" id="topbarUserBadge">EMP1</span>
+            <button type="button" class="icon-btn" id="btnSync" title="Sincronizar con hoja" aria-label="Sincronizar">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <polyline points="21 3 21 9 15 9" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <main class="main-content">
+          <!-- TAB 1: COBRAR SERVICIO -->
+          <section class="tab-panel active" id="tab-servicios">
+            <div class="card">
+              <div class="card-title-row">
+                <h2 class="card-title">Servicio realizado</h2>
+                <button type="button" class="btn-link" id="btnClearServicio">Limpiar</button>
+              </div>
+
+              <div class="field">
+                <label class="label" for="srvCitaSelect">
+                  <span>Vincular cita (opcional)</span>
+                  <span class="label-hint">Aplica adelanto sin duplicar</span>
+                </label>
+                <select class="select" id="srvCitaSelect">
+                  <option value="">Sin cita (cliente directo)</option>
+                </select>
+              </div>
+
+              <div class="card card-accent mb-12 hidden" id="srvAdelantoBanner" style="padding:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <div>
+                    <div style="font-size:12px;font-weight:800;text-transform:uppercase;">Adelanto vigente detectado</div>
+                    <div style="font-size:13px;margin-top:2px;" id="srvAdelantoDesc">Cita · $500.00</div>
+                  </div>
+                  <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:800;cursor:pointer;">
+                    <input type="checkbox" id="srvAplicarAdelanto" checked style="width:18px;height:18px;accent-color:#B45309;" />
+                    Aplicar
+                  </label>
+                </div>
+              </div>
+
+              <div class="field">
+                <label class="label" for="srvEmpleado">Empleado que realiza</label>
+                <select class="select" id="srvEmpleado"></select>
+              </div>
+
+              <div class="field">
+                <span class="label">Tipo de servicio</span>
+                <div class="chip-group" id="srvTipoChips"></div>
+              </div>
+
+              <div class="field-row">
+                <div class="field mb-0">
+                  <label class="label" for="srvPrecio">Precio total</label>
+                  <div class="input-with-prefix">
+                    <span class="input-prefix">$</span>
+                    <input class="input input-money" type="number" inputmode="decimal" step="0.01" min="0" id="srvPrecio" placeholder="0.00" />
+                  </div>
+                </div>
+                <div class="field mb-0">
+                  <label class="label" for="srvComision">
+                    <span>% comisión</span>
+                    <span class="label-hint" id="srvComisionMonto">$0.00</span>
+                  </label>
+                  <input class="input mono" type="number" inputmode="decimal" step="0.5" min="0" max="100" id="srvComision" placeholder="Auto" />
+                </div>
+              </div>
+
+              <div class="field mt-12">
+                <label class="label" for="srvDescripcion">Descripción / notas <span class="label-hint">Opcional</span></label>
+                <input class="input" type="text" id="srvDescripcion" placeholder="Ej. Tatuaje brazo 3 hrs, fade + barba" />
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title-row">
+                <h2 class="card-title">Material / insumos usados</h2>
+                <button type="button" class="btn btn-outline btn-sm" id="btnScanMatQR">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3z"/><path d="M20 14v3"/><path d="M14 20h7"/></svg>
+                  QR insumo
+                </button>
+              </div>
+              <div style="display:flex;gap:8px;margin-bottom:8px;">
+                <select class="select" id="srvMatSelect" style="flex:1;">
+                  <option value="">Agregar desde inventario...</option>
+                </select>
+                <button type="button" class="btn btn-outline btn-sm" id="btnAddMat">+</button>
+              </div>
+              <div id="srvMatList"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-title-row">
+                <h2 class="card-title">Pago del saldo restante</h2>
+              </div>
+              <div id="srvPaymentBuilder"></div>
+            </div>
+
+            <div class="card">
+              <div class="summary-lines">
+                <div class="summary-line">
+                  <span>Precio total del servicio</span>
+                  <span class="mono" id="srvSumPrecio">$0.00</span>
+                </div>
+                <div class="summary-line highlight hidden" id="srvSumAdelantoRow">
+                  <span>− Adelanto ya registrado</span>
+                  <span class="mono" id="srvSumAdelanto">-$0.00</span>
+                </div>
+                <div class="summary-line hidden" id="srvSumMatRow">
+                  <span>Costo material (interno)</span>
+                  <span class="mono" id="srvSumMat">$0.00</span>
+                </div>
+                <div class="summary-line total">
+                  <span>A cobrar ahora</span>
+                  <span class="mono" id="srvSumResto">$0.00</span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-primary mt-12" id="btnCobrarServicio">
+                Cobrar servicio
+              </button>
+            </div>
+          </section>
+
+          <!-- TAB 2: POS QR PRODUCTOS -->
+          <section class="tab-panel" id="tab-pos">
+            <div class="qr-launch-bar">
+              <button type="button" class="btn btn-primary" id="btnOpenPosScanner">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+                Escanear código QR
+              </button>
+              <button type="button" class="btn btn-outline" id="btnClearCart" style="width:auto;padding:0 14px;" title="Vaciar carrito">
+                Vaciar
+              </button>
+            </div>
+
+            <div class="field mb-8">
+              <input class="input" type="search" id="posSearch" placeholder="Buscar por código (ej. CAR5) o descripción..." />
+            </div>
+
+            <div class="chip-group mb-12" id="posCatChips"></div>
+
+            <div class="product-list" id="posProductList"></div>
+          </section>
+
+          <!-- TAB 3: CITAS Y ADELANTOS -->
+          <section class="tab-panel" id="tab-citas">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
+              <div class="chip-group" id="citasFilterChips" style="flex:1;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;"></div>
+              <button type="button" class="btn btn-primary btn-sm" id="btnNuevaCita" style="flex-shrink:0;white-space:nowrap;">+ Cita</button>
+            </div>
+            <div id="citasList"></div>
+          </section>
+
+          <!-- TAB 4: MOVIMIENTOS Y ADELANTOS -->
+          <section class="tab-panel" id="tab-movs">
+            <div class="metric-strip">
+              <div class="metric-box">
+                <div class="metric-label">Efectivo hoy</div>
+                <div class="metric-val" id="metricEfectivo">$0</div>
+              </div>
+              <div class="metric-box">
+                <div class="metric-label">Tarjeta hoy</div>
+                <div class="metric-val" id="metricTarjeta">$0</div>
+              </div>
+              <div class="metric-box">
+                <div class="metric-label">Transf. hoy</div>
+                <div class="metric-val" id="metricTransf">$0</div>
+              </div>
+            </div>
+
+            <div class="chip-group mb-12" id="movsSubChips"></div>
+            <div class="card" id="movsListCard"></div>
+          </section>
+
+          <!-- TAB 5: CUENTA Y CONFIGURACIÓN -->
+          <section class="tab-panel" id="tab-cuenta">
+            <div class="card">
+              <div class="card-title-row">
+                <h2 class="card-title">Sesión activa</h2>
+                <span class="badge badge-dark" id="acctRolBadge">ADMIN</span>
+              </div>
+              <div style="font-size:17px;font-weight:800;" id="acctNombre">-</div>
+              <div class="text-muted mono" id="acctId">-</div>
+              <div style="display:flex;gap:8px;margin-top:14px;">
+                <button type="button" class="btn btn-outline btn-sm" id="btnOpenChangePin" style="flex:1;">Cambiar PIN</button>
+                <button type="button" class="btn btn-danger-soft btn-sm" id="btnLogout" style="flex:1;">Cerrar sesión</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title-row">
+                <h2 class="card-title">Conexión Google Sheets</h2>
+                <span class="badge badge-amber" id="acctConnBadge">Demo local</span>
+              </div>
+              <p class="text-sm text-muted" style="margin:0 0 10px;">
+                Pega la URL <span class="mono">/exec</span> de tu Google Apps Script para trabajar en vivo sobre tu hoja <strong>Control_Negocio</strong>.
+              </p>
+              <button type="button" class="btn btn-primary btn-sm" id="btnOpenConnectModal" style="width:100%;">
+                Configurar / cambiar URL de conexión
+              </button>
+              <div id="demoResetWrap" class="mt-8">
+                <button type="button" class="btn btn-outline btn-sm" id="btnResetDemo" style="width:100%;">
+                  Reiniciar datos de prueba
+                </button>
+              </div>
+            </div>
+
+            <div class="card hidden" id="adminCard">
+              <div class="card-title-row">
+                <h2 class="card-title">Administración</h2>
+                <button type="button" class="btn btn-outline btn-sm" id="btnNewUser">+ Usuario</button>
+              </div>
+              <div id="adminUsersList" class="mb-12"></div>
+              <div class="divider"></div>
+              <button type="button" class="btn btn-outline btn-sm" id="btnFixBalance" style="width:100%;">
+                Reparar fórmulas de Balance en la hoja
+              </button>
+              <p class="text-muted" style="margin:6px 0 0;font-size:11.5px;">
+                Corrige "Otro ingreso" → "Otros ingresos" (C36:C38) y suma "Pendiente" + "Vigente" en adelantos pendientes (C42).
+              </p>
+            </div>
+
+            <div class="card">
+              <div class="card-title-row">
+                <h2 class="card-title">Instalar gratis en tu celular</h2>
+              </div>
+              <div class="text-sm" style="color:var(--ink-secondary);line-height:1.55;">
+                <strong>Android (Chrome):</strong> Toca el menú <strong>⋮</strong> → <em>Instalar aplicación</em> o <em>Agregar a pantalla principal</em>.<br />
+                <strong>iPhone (Safari):</strong> Toca <strong>Compartir</strong> → <em>Agregar a pantalla de inicio</em>.
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <!-- STICKY POS CART BAR -->
+        <div class="sticky-bar hidden" id="posStickyBar">
+          <div>
+            <div class="sticky-bar-label" id="posStickyMeta">0 artículos</div>
+            <div class="sticky-bar-amount" id="posStickyTotal">$0.00</div>
+          </div>
+          <button type="button" class="sticky-bar-btn" id="btnOpenPosCheckout">Cobrar carrito</button>
+        </div>
+
+        <!-- BOTTOM NAV -->
+        <nav class="bottom-nav" aria-label="Navegación principal">
+          <button type="button" class="nav-item active" data-tab="servicios">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+            <span>Cobrar</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="pos">
+            <span class="nav-badge hidden" id="navPosBadge">0</span>
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3z"/><path d="M20 14v3"/><path d="M14 20h7"/></svg>
+            <span>POS QR</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="citas">
+            <span class="nav-badge hidden" id="navCitasBadge">0</span>
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span>Citas</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="movs">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+            <span>Movs</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="cuenta">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span>Cuenta</span>
+          </button>
+        </nav>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: QR SCANNER ==================== -->
+    <div class="modal-backdrop hidden" id="modalScanner">
+      <div class="sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <h3 class="sheet-title" id="scannerTitle">Escanear código QR</h3>
+          <button type="button" class="btn-link" data-close="modalScanner">Cerrar</button>
+        </div>
+        <div class="scanner-box">
+          <video id="scannerVideo" playsinline muted></video>
+          <div class="scanner-reticle"></div>
+          <div class="scanner-feedback" id="scannerFeedback">Apunta al QR de la etiqueta</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <input class="input mono" type="text" id="manualQrInput" placeholder="O escribe el código (ej. CAR5)" style="flex:1;text-transform:uppercase;" />
+          <button type="button" class="btn btn-primary btn-sm" id="btnManualQrAdd">Agregar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: POS CHECKOUT ==================== -->
+    <div class="modal-backdrop hidden" id="modalPosCheckout">
+      <div class="sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <h3 class="sheet-title">Cobrar venta POS</h3>
+          <button type="button" class="btn-link" data-close="modalPosCheckout">Cerrar</button>
+        </div>
+        <div id="posCartSummaryList" class="mb-12"></div>
+        <div class="summary-lines mb-12">
+          <div class="summary-line total">
+            <span>Total a cobrar</span>
+            <span class="mono" id="posCheckoutTotal">$0.00</span>
+          </div>
+        </div>
+        <div id="posPaymentBuilder" class="mb-12"></div>
+        <div class="field">
+          <label class="label" for="posNotas">Notas <span class="label-hint">Opcional</span></label>
+          <input class="input" type="text" id="posNotas" placeholder="Ej. cliente frecuente" />
+        </div>
+        <button type="button" class="btn btn-primary mt-12" id="btnConfirmPosSale">
+          Confirmar cobro
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: NUEVA / EDITAR CITA ==================== -->
+    <div class="modal-backdrop hidden" id="modalCita">
+      <div class="sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <h3 class="sheet-title" id="modalCitaTitle">Nueva cita</h3>
+          <button type="button" class="btn-link" data-close="modalCita">Cerrar</button>
+        </div>
+        <input type="hidden" id="citaFolio" />
+        <div class="field-row mb-12">
+          <div class="field mb-0">
+            <label class="label" for="citaFecha">Fecha</label>
+            <input class="input" type="date" id="citaFecha" />
+          </div>
+          <div class="field mb-0">
+            <label class="label" for="citaHora">Hora</label>
+            <input class="input" type="time" id="citaHora" />
+          </div>
+        </div>
+        <div class="field-row mb-12">
+          <div class="field mb-0">
+            <label class="label" for="citaCliente">Cliente</label>
+            <input class="input" type="text" id="citaCliente" placeholder="Nombre del cliente" />
+          </div>
+          <div class="field mb-0">
+            <label class="label" for="citaTelefono">Teléfono <span class="label-hint">Opc.</span></label>
+            <input class="input" type="tel" id="citaTelefono" placeholder="55..." />
+          </div>
+        </div>
+        <div class="field-row mb-12">
+          <div class="field mb-0">
+            <label class="label" for="citaServicio">Servicio</label>
+            <select class="select" id="citaServicio"></select>
+          </div>
+          <div class="field mb-0">
+            <label class="label" for="citaDuracion">Duración (min)</label>
+            <input class="input mono" type="number" inputmode="numeric" id="citaDuracion" value="60" min="15" step="15" />
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="citaEmpleado">Empleado</label>
+          <select class="select" id="citaEmpleado"></select>
+        </div>
+
+        <div class="card card-accent mb-12" style="padding:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+            <label for="citaConAdelanto" style="cursor:pointer;flex:1;">
+              <span style="display:block;font-size:13px;font-weight:800;">Registrar adelanto (opcional)</span>
+              <span style="display:block;font-size:11.5px;opacity:0.85;">Solo si el cliente deja anticipo hoy. Monto libre.</span>
+            </label>
+            <input type="checkbox" id="citaConAdelanto" style="width:20px;height:20px;accent-color:#B45309;flex-shrink:0;" />
+          </div>
+          <div id="citaAdelantoFields" class="hidden mt-12">
+            <div class="field">
+              <label class="label" for="citaValorEstimado">
+                <span>Valor estimado del servicio <span class="label-hint">Solo referencia</span></span>
+              </label>
+              <div class="input-with-prefix">
+                <span class="input-prefix">$</span>
+                <input class="input" type="number" inputmode="decimal" step="0.01" id="citaValorEstimado" placeholder="Ej. 2500" />
+              </div>
+              <div class="chip-group mt-8" id="citaSugChips"></div>
+            </div>
+            <div class="field">
+              <label class="label" for="citaAdelantoMonto">Monto de adelanto (libre)</label>
+              <div class="input-with-prefix">
+                <span class="input-prefix">$</span>
+                <input class="input input-money" type="number" inputmode="decimal" step="0.01" id="citaAdelantoMonto" placeholder="0.00" />
+              </div>
+            </div>
+            <div id="citaAdelantoPaymentBuilder"></div>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-primary" id="btnGuardarCita">Guardar cita</button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: AGREGAR ADELANTO A CITA ==================== -->
+    <div class="modal-backdrop hidden" id="modalAdelanto">
+      <div class="sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <h3 class="sheet-title">Registrar adelanto</h3>
+          <button type="button" class="btn-link" data-close="modalAdelanto">Cerrar</button>
+        </div>
+        <div class="card card-accent mb-12" style="padding:11px 13px;" id="adCitaResumen"></div>
+        <div class="field">
+          <label class="label" for="adValorRef">Valor estimado del servicio <span class="label-hint">Opcional</span></label>
+          <div class="input-with-prefix">
+            <span class="input-prefix">$</span>
+            <input class="input" type="number" inputmode="decimal" step="0.01" id="adValorRef" placeholder="Ej. 2000" />
+          </div>
+          <div class="chip-group mt-8" id="adSugChips"></div>
+        </div>
+        <div class="field">
+          <label class="label" for="adMonto">Monto del adelanto (libre)</label>
+          <div class="input-with-prefix">
+            <span class="input-prefix">$</span>
+            <input class="input input-money" type="number" inputmode="decimal" step="0.01" id="adMonto" placeholder="0.00" />
+          </div>
+        </div>
+        <div id="adPaymentBuilder" class="mb-12"></div>
+        <button type="button" class="btn btn-accent" id="btnConfirmAdelanto">Registrar adelanto</button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: RECEIPT ==================== -->
+    <div class="modal-backdrop hidden" id="modalReceipt">
+      <div class="sheet">
+        <div class="sheet-handle"></div>
+        <div class="receipt-box" id="receiptContent"></div>
+        <button type="button" class="btn btn-primary" data-close="modalReceipt">Listo</button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: CONEXIÓN GOOGLE SHEETS ==================== -->
+    <div class="modal-backdrop hidden" id="modalConnect">
+      <div class="sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <h3 class="sheet-title">Conectar hoja de cálculo</h3>
+          <button type="button" class="btn-link" data-close="modalConnect">Cerrar</button>
+        </div>
+        <p class="text-sm text-muted" style="margin:0 0 12px;">
+          Copia el código de <strong>backend/Code.gs</strong> en tu hoja (<em>Extensiones → Apps Script</em>), ejecuta <strong>setupApp()</strong>, publica como Aplicación web y pega aquí la URL <span class="mono">/exec</span>.
+        </p>
+        <div class="field">
+          <label class="label" for="inputApiUrl">URL Web App de Google Apps Script</label>
+          <input class="input mono" style="font-size:12.5px;" type="url" id="inputApiUrl" placeholder="https://script.google.com/macros/s/.../exec" />
+        </div>
+        <button type="button" class="btn btn-primary" id="btnTestAndSaveUrl">Probar y conectar</button>
+        <button type="button" class="btn btn-outline mt-8" id="btnUseDemoMode">Usar modo demo local</button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: CAMBIAR PIN ==================== -->
+    <div class="modal-backdrop hidden" id="modalChangePin">
+      <div class="sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <h3 class="sheet-title">Cambiar mi PIN</h3>
+          <button type="button" class="btn-link" data-close="modalChangePin">Cerrar</button>
+        </div>
+        <div class="field">
+          <label class="label" for="pinOld">PIN actual</label>
+          <input class="input mono" type="password" inputmode="numeric" id="pinOld" maxlength="8" />
+        </div>
+        <div class="field">
+          <label class="label" for="pinNew">Nuevo PIN (4 a 8 dígitos)</label>
+          <input class="input mono" type="password" inputmode="numeric" id="pinNew" maxlength="8" />
+        </div>
+        <button type="button" class="btn btn-primary" id="btnSaveNewPin">Actualizar PIN</button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: USUARIO ADMIN ==================== -->
+    <div class="modal-backdrop hidden" id="modalUserAdmin">
+      <div class="sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <h3 class="sheet-title" id="modalUserAdminTitle">Nuevo usuario</h3>
+          <button type="button" class="btn-link" data-close="modalUserAdmin">Cerrar</button>
+        </div>
+        <div class="field-row mb-12">
+          <div class="field mb-0">
+            <label class="label" for="admUserId">ID Usuario</label>
+            <input class="input mono" type="text" id="admUserId" placeholder="EJ: ANA1" style="text-transform:uppercase;" />
+          </div>
+          <div class="field mb-0">
+            <label class="label" for="admNoEmp">No. Empleado</label>
+            <input class="input mono" type="text" id="admNoEmp" placeholder="EMP1" style="text-transform:uppercase;" />
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="admNombre">Nombre completo</label>
+          <input class="input" type="text" id="admNombre" placeholder="Nombre del empleado" />
+        </div>
+        <div class="field-row mb-12">
+          <div class="field mb-0">
+            <label class="label" for="admRol">Rol</label>
+            <select class="select" id="admRol">
+              <option value="STAFF">STAFF</option>
+              <option value="CAJA">CAJA</option>
+              <option value="ADMIN">ADMIN</option>
+            </select>
+          </div>
+          <div class="field mb-0">
+            <label class="label" for="admPin">PIN (4-8 díg.)</label>
+            <input class="input mono" type="password" inputmode="numeric" id="admPin" placeholder="Opcional al editar" />
+          </div>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;margin-bottom:14px;">
+          <input type="checkbox" id="admActivo" checked style="width:18px;height:18px;accent-color:#141518;" />
+          Usuario activo
+        </label>
+        <button type="button" class="btn btn-primary" id="btnSaveAdminUser">Guardar usuario</button>
+      </div>
+    </div>
+
+    <script src="./js/vendor/jsQR.js"></script>
+    <script src="./js/config.js"></script>
+    <script src="./js/api.js"></script>
+    <script src="./js/qr.js"></script>
+    <script src="./js/app.js"></script>
+  </body>
+</html>
