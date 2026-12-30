@@ -160,6 +160,23 @@
                 </div>
               </div>
 
+              <div class="field-row mt-12">
+                <div class="field mb-0">
+                  <label class="label" for="srvDescuento">
+                    <span>Descuento</span>
+                    <span class="label-hint" id="srvDescPreview">Opcional</span>
+                  </label>
+                  <div style="display:flex;gap:6px;">
+                    <input class="input mono" style="flex:1;min-width:0;" type="number" inputmode="decimal" step="0.01" min="0" id="srvDescuento" placeholder="0" />
+                    <button type="button" class="btn btn-outline btn-sm" id="btnSrvDescMode" style="width:44px;min-height:46px;padding:0;font-family:var(--font-mono);font-weight:800;" title="Cambiar entre monto ($) y porcentaje (%)">$</button>
+                  </div>
+                </div>
+                <div class="field mb-0">
+                  <label class="label" for="srvDescMotivo">Motivo <span class="label-hint">Opc.</span></label>
+                  <input class="input" type="text" id="srvDescMotivo" placeholder="Ej. promo, amigo" />
+                </div>
+              </div>
+
               <div class="field mt-12">
                 <label class="label" for="srvDescripcion">Descripción / notas <span class="label-hint">Opcional</span></label>
                 <input class="input" type="text" id="srvDescripcion" placeholder="Ej. Tatuaje brazo 3 hrs, fade + barba" />
@@ -193,16 +210,24 @@
             <div class="card">
               <div class="summary-lines">
                 <div class="summary-line">
-                  <span>Precio total del servicio</span>
+                  <span>Subtotal del servicio</span>
                   <span class="mono" id="srvSumPrecio">$0.00</span>
+                </div>
+                <div class="summary-line hidden" id="srvSumDescRow" style="color:var(--danger-ink);font-weight:700;">
+                  <span>− Descuento</span>
+                  <span class="mono" id="srvSumDesc">-$0.00</span>
+                </div>
+                <div class="summary-line hidden" id="srvSumMatRow">
+                  <span>− Costo material (para comisión)</span>
+                  <span class="mono" id="srvSumMat">$0.00</span>
+                </div>
+                <div class="summary-line hidden" id="srvSumBaseRow" style="font-size:12.5px;color:var(--ink-muted);">
+                  <span>Base comisionable · Comisión emp.</span>
+                  <span class="mono" id="srvSumBase">$0.00 · $0.00</span>
                 </div>
                 <div class="summary-line highlight hidden" id="srvSumAdelantoRow">
                   <span>− Adelanto ya registrado</span>
                   <span class="mono" id="srvSumAdelanto">-$0.00</span>
-                </div>
-                <div class="summary-line hidden" id="srvSumMatRow">
-                  <span>Costo material (interno)</span>
-                  <span class="mono" id="srvSumMat">$0.00</span>
                 </div>
                 <div class="summary-line total">
                   <span>A cobrar ahora</span>
@@ -392,7 +417,31 @@
           <button type="button" class="btn-link" data-close="modalPosCheckout">Cerrar</button>
         </div>
         <div id="posCartSummaryList" class="mb-12"></div>
+        <div class="field-row mb-12">
+          <div class="field mb-0">
+            <label class="label" for="posDescuento">
+              <span>Descuento</span>
+              <span class="label-hint" id="posDescPreview">Opcional</span>
+            </label>
+            <div style="display:flex;gap:6px;">
+              <input class="input mono" style="flex:1;min-width:0;" type="number" inputmode="decimal" step="0.01" min="0" id="posDescuento" placeholder="0" />
+              <button type="button" class="btn btn-outline btn-sm" id="btnPosDescMode" style="width:44px;min-height:46px;padding:0;font-family:var(--font-mono);font-weight:800;" title="Cambiar entre monto ($) y porcentaje (%)">$</button>
+            </div>
+          </div>
+          <div class="field mb-0">
+            <label class="label" for="posDescMotivo">Motivo <span class="label-hint">Opc.</span></label>
+            <input class="input" type="text" id="posDescMotivo" placeholder="Ej. promo" />
+          </div>
+        </div>
         <div class="summary-lines mb-12">
+          <div class="summary-line" id="posSubtotalRow">
+            <span>Subtotal</span>
+            <span class="mono" id="posCheckoutSubtotal">$0.00</span>
+          </div>
+          <div class="summary-line hidden" id="posDescRow" style="color:var(--danger-ink);font-weight:700;">
+            <span>− Descuento</span>
+            <span class="mono" id="posCheckoutDesc">-$0.00</span>
+          </div>
           <div class="summary-line total">
             <span>Total a cobrar</span>
             <span class="mono" id="posCheckoutTotal">$0.00</span>

@@ -63,10 +63,12 @@
     activeTab: 'servicios',
     // Servicio
     srvTipo: 'Corte',
+    srvDescMode: '$', // '$' | '%'
     srvMateriales: [], // [{ codigo, descripcion, costo, existencia, cantidad }]
     // POS
     posSearch: '',
     posCat: 'TODAS',
+    posDescMode: '$', // '$' | '%'
     posCart: [], // [{ codigo, descripcion, categoria, precioVenta, existencia, cantidad }]
     // Citas
     citasFilter: 'activas',
@@ -90,7 +92,7 @@
   /* ==================== PAYMENT BUILDER REUTILIZABLE ==================== */
   function getPaymentTargetTotal(key) {
     if (key === 'srv') return getServiceSummary().resto;
-    if (key === 'pos') return getPosTotal();
+    if (key === 'pos') return getPosCheckoutSummary().total;
     if (key === 'cita') return round2(Number($('citaAdelantoMonto').value || 0));
     if (key === 'ad') return round2(Number($('adMonto').value || 0));
     return 0;
@@ -420,20 +422,44 @@
     );
   }
 
+  function computeDiscount(baseAmount, inputEl, mode) {
+    const raw = Math.max(0, Number(inputEl?.value || 0));
+    if (isNaN(raw) || raw <= 0 || baseAmount <= 0) return 0;
+    const disc = mode === '%' ? round2((baseAmount * raw) / 100) : round2(raw);
+    return disc;
+  }
+
   function getServiceSummary() {
-    const precio = round2(Number($('srvPrecio').value || 0));
+    const precioBruto = round2(Number($('srvPrecio').value || 0));
+    const descuento = computeDiscount(precioBruto, $('srvDescuento'), state.srvDescMode);
+    const descuentoExcede = descuento > precioBruto + 0.01;
+    const precioNeto = Math.max(0, round2(precioBruto - descuento));
     const citaFolio = $('srvCitaSelect').value;
     const cita = citaFolio ? (state.data?.citas || []).find((c) => c.folio === citaFolio) : null;
     const aplicar = $('srvAplicarAdelanto').checked;
     const adelantoDisponible = cita ? round2(cita.adelantoVigente || 0) : 0;
     const adelantoAplicado = cita && aplicar ? adelantoDisponible : 0;
-    const resto = Math.max(0, round2(precio - adelantoAplicado));
+    const resto = Math.max(0, round2(precioNeto - adelantoAplicado));
     const emp = (state.data?.empleados || []).find((e) => e.no === $('srvEmpleado').value);
     const pctRaw = $('srvComision').value;
     const pct = pctRaw !== '' ? Number(pctRaw) : emp ? emp.pctComision : 0;
-    const comision = round2((precio * pct) / 100);
     const costoMat = round2(state.srvMateriales.reduce((s, m) => s + m.costo * m.cantidad, 0));
-    return { precio, cita, adelantoDisponible, adelantoAplicado, resto, pct, comision, costoMat };
+    const baseComisionable = Math.max(0, round2(precioNeto - costoMat));
+    const comision = round2((baseComisionable * pct) / 100);
+    return {
+      precioBruto,
+      descuento,
+      descuentoExcede,
+      precio: precioNeto,
+      cita,
+      adelantoDisponible,
+      adelantoAplicado,
+      resto,
+      pct,
+      baseComisionable,
+      comision,
+      costoMat,
+    };
   }
 
   function renderServicioView() {
@@ -567,12 +593,19 @@
       $('srvAdelantoBanner').classList.add('hidden');
     }
 
+    $('srvDescPreview').textContent = s.descuento > 0
+      ? (s.descuentoExcede ? 'Excede subtotal' : `−${fmtMoney(s.descuento)}`)
+      : 'Opcional';
     $('srvComisionMonto').textContent = fmtMoney(s.comision);
-    $('srvSumPrecio').textContent = fmtMoney(s.precio);
+    $('srvSumPrecio').textContent = fmtMoney(s.precioBruto);
+    $('srvSumDescRow').classList.toggle('hidden', s.descuento <= 0);
+    $('srvSumDesc').textContent = `-${fmtMoney(s.descuento)}`;
+    $('srvSumMatRow').classList.toggle('hidden', s.costoMat <= 0);
+    $('srvSumMat').textContent = `-${fmtMoney(s.costoMat)}`;
+    $('srvSumBaseRow').classList.toggle('hidden', s.precioBruto <= 0);
+    $('srvSumBase').textContent = `${fmtMoney(s.baseComisionable)} · ${fmtMoney(s.comision)} (${s.pct}%)`;
     $('srvSumAdelantoRow').classList.toggle('hidden', s.adelantoAplicado <= 0);
     $('srvSumAdelanto').textContent = `-${fmtMoney(s.adelantoAplicado)}`;
-    $('srvSumMatRow').classList.toggle('hidden', s.costoMat <= 0);
-    $('srvSumMat').textContent = fmtMoney(s.costoMat);
     $('srvSumResto').textContent = fmtMoney(s.resto);
 
     renderPaymentBuilder('srvPaymentBuilder', 'srv');
@@ -582,8 +615,12 @@
     $('srvCitaSelect').value = '';
     $('srvPrecio').value = '';
     $('srvComision').value = '';
+    $('srvDescuento').value = '';
+    $('srvDescMotivo').value = '';
     $('srvDescripcion').value = '';
     $('srvAplicarAdelanto').checked = true;
+    state.srvDescMode = '$';
+    $('btnSrvDescMode').textContent = '$';
     state.srvMateriales = [];
     state.payments.srv = { mixto: false, metodo: 'Efectivo', split: { Efectivo: '', Tarjeta: '', Transferencia: '' } };
     renderServicioMateriales();
@@ -594,9 +631,12 @@
     if (state.busy) return;
     const s = getServiceSummary();
     if (!$('srvEmpleado').value) return toast('Selecciona el empleado.', 'warn');
-    if (s.precio <= 0) return toast('Ingresa el precio total del servicio.', 'warn');
+    if (s.precioBruto <= 0) return toast('Ingresa el precio total del servicio.', 'warn');
+    if (s.descuentoExcede) {
+      return toast('El descuento no puede superar el precio del servicio.', 'error');
+    }
     if (s.adelantoAplicado > s.precio + 0.01) {
-      return toast('El adelanto supera el precio total. Ajusta el precio.', 'error');
+      return toast('El adelanto supera el total neto después de descuento.', 'error');
     }
 
     let pagos = [];
@@ -619,7 +659,9 @@
           noEmp: $('srvEmpleado').value,
           servicio: state.srvTipo,
           descripcion: $('srvDescripcion').value.trim(),
-          precioTotal: s.precio,
+          precioTotal: s.precioBruto,
+          descuento: s.descuento,
+          descuentoMotivo: $('srvDescMotivo').value.trim(),
           pctComision: $('srvComision').value,
           folioCita: $('srvCitaSelect').value,
           aplicarAdelanto: $('srvAplicarAdelanto').checked,
@@ -632,9 +674,17 @@
         ['Folio servicio', `#${res.folioServicio}`],
         ...(res.folioCita ? [['Cita vinculada', res.folioCita]] : []),
         ['Servicio', state.srvTipo],
-        ['Precio total', fmtMoney(res.precioTotal)],
+        ...(res.descuento > 0
+          ? [
+              ['Subtotal', fmtMoney(res.precioBruto)],
+              ['Descuento', `-${fmtMoney(res.descuento)}`],
+            ]
+          : []),
+        ['Total neto', fmtMoney(res.precioTotal)],
         ...(res.adelantoAplicado > 0 ? [['Adelanto aplicado', `-${fmtMoney(res.adelantoAplicado)}`]] : []),
         ['Cobrado al liquidar', fmtMoney(res.cobradoAlLiquidar)],
+        ...(res.costoMaterial > 0 ? [['Costo material', fmtMoney(res.costoMaterial)]] : []),
+        ['Base comisionable', fmtMoney(res.baseComisionable ?? Math.max(0, res.precioTotal - (res.costoMaterial || 0)))],
         ['Comisión emp.', fmtMoney(res.comision)],
         ['Registró', res.usuario],
       ], res.pagos);
@@ -773,6 +823,26 @@
     renderPosView();
   }
 
+  function getPosCheckoutSummary() {
+    const subtotal = getPosTotal();
+    const descuento = computeDiscount(subtotal, $('posDescuento'), state.posDescMode);
+    const descuentoExcede = descuento > subtotal + 0.01;
+    const total = Math.max(0, round2(subtotal - descuento));
+    return { subtotal, descuento, descuentoExcede, total };
+  }
+
+  function updatePosCheckoutTotals() {
+    const s = getPosCheckoutSummary();
+    $('posDescPreview').textContent = s.descuento > 0
+      ? (s.descuentoExcede ? 'Excede subtotal' : `−${fmtMoney(s.descuento)}`)
+      : 'Opcional';
+    $('posCheckoutSubtotal').textContent = fmtMoney(s.subtotal);
+    $('posDescRow').classList.toggle('hidden', s.descuento <= 0);
+    $('posCheckoutDesc').textContent = `-${fmtMoney(s.descuento)}`;
+    $('posCheckoutTotal').textContent = fmtMoney(s.total);
+    renderPaymentBuilder('posPaymentBuilder', 'pos');
+  }
+
   function openPosCheckout() {
     if (state.posCart.length === 0) return;
     $('posCartSummaryList').innerHTML = state.posCart
@@ -787,19 +857,25 @@
       </div>`
       )
       .join('');
-    $('posCheckoutTotal').textContent = fmtMoney(getPosTotal());
+    $('posDescuento').value = '';
+    $('posDescMotivo').value = '';
+    state.posDescMode = '$';
+    $('btnPosDescMode').textContent = '$';
     $('posNotas').value = '';
     state.payments.pos = { mixto: false, metodo: 'Efectivo', split: { Efectivo: '', Tarjeta: '', Transferencia: '' } };
-    renderPaymentBuilder('posPaymentBuilder', 'pos');
+    updatePosCheckoutTotals();
     openModal('modalPosCheckout');
   }
 
   async function submitPosSale() {
     if (state.busy) return;
-    const total = getPosTotal();
+    const s = getPosCheckoutSummary();
+    if (s.descuentoExcede) {
+      return toast('El descuento no puede superar el subtotal del carrito.', 'error');
+    }
     let pagos = [];
     try {
-      pagos = validatePayments('pos', total);
+      pagos = validatePayments('pos', s.total);
     } catch (err) {
       return toast(err.message, 'warn');
     }
@@ -815,6 +891,8 @@
         'cobrarPOS',
         {
           items: state.posCart.map((i) => ({ codigo: i.codigo, cantidad: i.cantidad })),
+          descuento: s.descuento,
+          descuentoMotivo: $('posDescMotivo').value.trim(),
           pagos,
           notas: $('posNotas').value.trim(),
         },
@@ -825,6 +903,12 @@
       showReceipt('Venta POS cobrada', [
         ['Ticket', res.idTicket],
         ['Artículos', String(res.totalArticulos)],
+        ...(res.descuento > 0
+          ? [
+              ['Subtotal', fmtMoney(res.subtotalTicket)],
+              ['Descuento', `-${fmtMoney(res.descuento)}`],
+            ]
+          : []),
         ['Total cobrado', fmtMoney(res.totalTicket)],
         ['Forma de pago', res.formaPago],
         ['Registró', res.usuario],
@@ -1233,12 +1317,12 @@
         <div class="ledger-item">
           <div>
             <div class="ledger-title">#${esc(s.folio)} · ${esc(s.servicio)}</div>
-            <div class="ledger-meta">${esc(s.noEmp)} · ${esc(s.formaPago)} · ${esc(s.fechaIso)}${s.adelantoAplicado > 0 ? ' · Adel. ' + fmtMoney(s.adelantoAplicado) : ''}</div>
+          <div class="ledger-meta">${esc(s.noEmp)} · ${esc(s.formaPago)} · ${esc(s.fechaIso)}${s.adelantoAplicado > 0 ? ' · Adel. ' + fmtMoney(s.adelantoAplicado) : ''}${s.descuento > 0 ? ' · Desc. -' + fmtMoney(s.descuento) : ''}${s.comision > 0 ? ' · Com. ' + fmtMoney(s.comision) : ''}</div>
             ${s.descripcion ? `<div class="ledger-meta">${esc(s.descripcion)}</div>` : ''}
           </div>
           <div class="ledger-amount">
             ${fmtMoney(s.precioTotal > 0 ? s.precioTotal : s.cobradoAlLiquidar)}
-            ${s.precioTotal === 0 ? '<div class="ledger-meta">Pago mixto</div>' : ''}
+            ${s.precioTotal === 0 && s.formaPago !== 'Cortesía' ? '<div class="ledger-meta">Pago mixto</div>' : ''}
           </div>
         </div>`
         )
@@ -1255,7 +1339,7 @@
         <div class="ledger-item">
           <div>
             <div class="ledger-title">${esc(t.idTicket)} · ${esc(t.formaPago)}</div>
-            <div class="ledger-meta">${esc(t.fechaHora)}</div>
+            <div class="ledger-meta">${esc(t.fechaHora)}${t.descuento > 0 ? ' · Desc. -' + fmtMoney(t.descuento) : ''}</div>
             ${t.notas ? `<div class="ledger-meta">${esc(t.notas)}</div>` : ''}
           </div>
           <div class="ledger-amount">${fmtMoney(t.totalTicket)}</div>
@@ -1428,6 +1512,12 @@
     $('srvEmpleado').addEventListener('change', updateServicioTotals);
     $('srvPrecio').addEventListener('input', updateServicioTotals);
     $('srvComision').addEventListener('input', updateServicioTotals);
+    $('srvDescuento').addEventListener('input', updateServicioTotals);
+    $('btnSrvDescMode').addEventListener('click', () => {
+      state.srvDescMode = state.srvDescMode === '$' ? '%' : '$';
+      $('btnSrvDescMode').textContent = state.srvDescMode;
+      updateServicioTotals();
+    });
     $('btnClearServicio').addEventListener('click', clearServicioForm);
     $('btnAddMat').addEventListener('click', () => {
       const code = $('srvMatSelect').value;
@@ -1448,6 +1538,12 @@
     $('posSearch').addEventListener('input', (e) => {
       state.posSearch = e.target.value;
       renderPosView();
+    });
+    $('posDescuento').addEventListener('input', updatePosCheckoutTotals);
+    $('btnPosDescMode').addEventListener('click', () => {
+      state.posDescMode = state.posDescMode === '$' ? '%' : '$';
+      $('btnPosDescMode').textContent = state.posDescMode;
+      updatePosCheckoutTotals();
     });
     $('btnOpenPosCheckout').addEventListener('click', openPosCheckout);
     $('btnConfirmPosSale').addEventListener('click', submitPosSale);

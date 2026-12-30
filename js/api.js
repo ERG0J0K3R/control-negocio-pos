@@ -544,10 +544,12 @@
       if (action === 'cobrarServicio') {
         const emp = db.empleados.find((e) => e.no === String(payload.noEmp || '').toUpperCase());
         if (!emp) throw new Error('Selecciona un empleado válido.');
-        const precioTotal = round2(payload.precioTotal);
-        if (precioTotal <= 0) throw new Error('El precio total debe ser mayor a $0.');
+        const precioBruto = round2(payload.precioTotal);
+        if (precioBruto <= 0) throw new Error('El precio total debe ser mayor a $0.');
+        const descuento = round2(Math.max(0, Number(payload.descuento || 0)));
+        if (descuento > precioBruto + 0.01) throw new Error('El descuento no puede superar el precio del servicio.');
+        const precioTotal = round2(Math.max(0, precioBruto - descuento));
         const pct = payload.pctComision !== '' && payload.pctComision !== undefined ? round2(payload.pctComision) : emp.pctComision;
-        const comision = round2(precioTotal * pct / 100);
 
         let cita = null;
         let adelantoAplicado = 0;
@@ -562,7 +564,7 @@
           if (payload.aplicarAdelanto !== false && activos.length > 0) {
             adelantoAplicado = round2(activos.reduce((s, a) => s + a.monto, 0));
             if (adelantoAplicado > precioTotal + 0.01) {
-              throw new Error('El adelanto supera el precio total del servicio.');
+              throw new Error('El adelanto supera el total neto después de descuento.');
             }
           }
         }
@@ -589,6 +591,13 @@
           matTxt.push(`${prod.codigo} x${m.cantidad}`);
         }
 
+        const baseComisionable = round2(Math.max(0, precioTotal - costoMat));
+        const comision = round2(baseComisionable * pct / 100);
+        const descTag = descuento > 0
+          ? ` [Desc: -$${descuento.toFixed(2)}${payload.descuentoMotivo ? ' ' + payload.descuentoMotivo : ''}]`
+          : '';
+        const descFinal = ((payload.descripcion || '') + descTag).trim();
+
         const nextFolio = String(
           db.serviciosRecientes.reduce((mx, s) => Math.max(mx, /^\d+$/.test(s.folio) ? Number(s.folio) : 0), 1) + 1
         );
@@ -599,7 +608,7 @@
           noEmp: emp.no,
           empleado: emp.nombre,
           servicio: payload.servicio,
-          descripcion: payload.descripcion || '',
+          descripcion: descFinal,
           precioTotal,
           pctComision: pct,
           comision,
@@ -607,8 +616,10 @@
           costoMaterial: costoMat,
           adelantoAplicado,
           cobradoAlLiquidar: saldo,
-          formaPago: pagos.length > 1 ? 'Mixto' : pagos[0]?.metodo || 'Adelanto',
+          formaPago: pagos.length === 0 ? (adelantoAplicado > 0 ? 'Adelanto' : 'Cortesía') : (pagos.length > 1 ? 'Mixto' : pagos[0].metodo),
           folioCita: cita ? cita.folio : '',
+          descuento,
+          baseComisionable,
         });
 
         pagos.forEach((p) => {
@@ -622,7 +633,7 @@
             monto: round2(p.monto),
             usuarioId: sessionUser.usuarioId,
             usuarioNombre: sessionUser.nombre,
-            notas: `${payload.servicio}${payload.descripcion ? ' - ' + payload.descripcion : ''}${cita ? ' (Cita ' + cita.folio + ')' : ''}`,
+            notas: `${payload.servicio}${descFinal ? ' - ' + descFinal : ''}${cita ? ' (Cita ' + cita.folio + ')' : ''}`,
           });
         });
 
@@ -640,7 +651,10 @@
           refId: nextFolio,
           folioServicio: nextFolio,
           folioCita: cita ? cita.folio : '',
+          precioBruto,
+          descuento,
           precioTotal,
+          baseComisionable,
           adelantoAplicado,
           cobradoAlLiquidar: saldo,
           comision,
@@ -657,19 +671,22 @@
       if (action === 'cobrarPOS') {
         const items = payload.items || [];
         if (items.length === 0) throw new Error('El carrito está vacío.');
-        let total = 0;
+        let subtotal = 0;
         const details = [];
         for (const it of items) {
           const prod = db.inventario.find((p) => p.codigo.toUpperCase() === it.codigo.toUpperCase());
           if (!prod) throw new Error(`Código no encontrado: ${it.codigo}`);
           if (prod.existencia < it.cantidad) throw new Error(`Stock insuficiente de ${prod.descripcion} (disponible: ${prod.existencia})`);
           const lineTotal = round2(prod.precioVenta * it.cantidad);
-          total = round2(total + lineTotal);
+          subtotal = round2(subtotal + lineTotal);
           details.push({ codigo: prod.codigo, descripcion: prod.descripcion, cantidad: it.cantidad, precioUnitario: prod.precioVenta, total: lineTotal });
         }
+        const descuento = round2(Math.max(0, Number(payload.descuento || 0)));
+        if (descuento > subtotal + 0.01) throw new Error('El descuento no puede superar el subtotal.');
+        const total = round2(Math.max(0, subtotal - descuento));
         const pagos = (payload.pagos || []).filter((p) => Number(p.monto) > 0);
         const sumPagos = round2(pagos.reduce((s, p) => s + Number(p.monto), 0));
-        if (Math.abs(sumPagos - total) > 0.01) {
+        if (total > 0 && Math.abs(sumPagos - total) > 0.01) {
           throw new Error(`La suma de pagos ($${sumPagos.toFixed(2)}) no coincide con el total ($${total.toFixed(2)}).`);
         }
         for (const it of items) {
@@ -677,15 +694,18 @@
           prod.existencia = round2(prod.existencia - it.cantidad);
         }
         const idTicket = shortId('T');
-        const formaPago = pagos.length > 1 ? 'Mixto' : pagos[0].metodo;
+        const formaPago = pagos.length === 0 ? 'Cortesía' : (pagos.length > 1 ? 'Mixto' : pagos[0].metodo);
         const fechaHora = nowStamp();
+        const descNote = descuento > 0 ? `Desc: -$${descuento.toFixed(2)}${payload.descuentoMotivo ? ' (' + payload.descuentoMotivo + ')' : ''}` : '';
         db.ticketsRecientes.unshift({
           idTicket,
           fechaHora,
           formaPago,
           estado: 'Cobrado',
           totalTicket: total,
-          notas: `Usuario: ${sessionUser.usuarioId} | ${pagos.map((p) => p.metodo + ' $' + p.monto.toFixed(2)).join(', ')}`,
+          subtotalTicket: subtotal,
+          descuento,
+          notas: [`Usuario: ${sessionUser.usuarioId}`, pagos.length ? pagos.map((p) => p.metodo + ' $' + p.monto.toFixed(2)).join(', ') : 'Cortesía', descNote].filter(Boolean).join(' | '),
         });
         pagos.forEach((p) => {
           db.pagosDetalle.unshift({
@@ -698,12 +718,14 @@
             monto: round2(p.monto),
             usuarioId: sessionUser.usuarioId,
             usuarioNombre: sessionUser.nombre,
-            notas: `Ticket ${idTicket} (${items.length} arts.)`,
+            notas: `Ticket ${idTicket} (${items.length} arts.)${descuento > 0 ? ' [Desc -$' + descuento.toFixed(2) + ']' : ''}`,
           });
         });
         const res = {
           refId: idTicket,
           idTicket,
+          subtotalTicket: subtotal,
+          descuento,
           totalTicket: total,
           totalArticulos: items.reduce((s, i) => s + i.cantidad, 0),
           formaPago,
